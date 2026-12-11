@@ -15,6 +15,7 @@ const CATEGORIES = {
   tactica:       { label: 'Táctica',       emoji: '🏀', color: '#7c3aed' },
   fisico:        { label: 'Físico',        emoji: '💪', color: '#dc2626' },
   tiro:          { label: 'Tiro',          emoji: '🏹', color: '#16a34a' },
+  calma:         { label: 'Vuelta a la calma', emoji: '🧘', color: '#0891b2' },
 }
 
 function CategoryBadge({ category }) {
@@ -29,10 +30,10 @@ function CategoryBadge({ category }) {
 
 // Edades para filtrar la biblioteca del Manual
 const AGE_GROUPS = {
-  mini:          { label: 'Mini' },
-  infantil:      { label: 'Infantil' },
-  cadete:        { label: 'Cadete' },
-  junior_senior: { label: 'Junior / Senior' },
+  premini:       { label: 'Premini (6-9)' },
+  mini:          { label: 'Mini (10-12)' },
+  infantil:      { label: 'Infantil (13-14)' },
+  cadete_junior: { label: 'Cadete / Junior (15-18)' },
   todas:         { label: 'Todas las edades' },
 }
 

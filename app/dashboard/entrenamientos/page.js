@@ -27,6 +27,15 @@ function CategoryBadge({ category }) {
   )
 }
 
+// Edades para filtrar la biblioteca del Manual
+const AGE_GROUPS = {
+  mini:          { label: 'Mini' },
+  infantil:      { label: 'Infantil' },
+  cadete:        { label: 'Cadete' },
+  junior_senior: { label: 'Junior / Senior' },
+  todas:         { label: 'Todas las edades' },
+}
+
 const INTENSITIES = {
   baja:  { label: 'Baja',  color: '#16a34a' },
   media: { label: 'Media', color: '#f59e0b' },
@@ -261,7 +270,9 @@ function EntrenamientosInner() {
   const [libItems, setLibItems] = useState([])
   const [libLoading, setLibLoading] = useState(false)
   const [libFilter, setLibFilter] = useState('')
-  const [libScope, setLibScope] = useState('equipo') // 'equipo' | 'club'
+  const [libScope, setLibScope] = useState('equipo') // 'equipo' | 'club' | 'manual' (colección aparte del club)
+  const [libSearch, setLibSearch] = useState('')
+  const [libAge, setLibAge] = useState('')
   const [libFormDestination, setLibFormDestination] = useState('ambas')
   const [savingLibFor, setSavingLibFor] = useState(null) // ejercicio de una sesión pendiente de guardar en biblioteca
   const [quickLibDestination, setQuickLibDestination] = useState('ambas')
@@ -758,14 +769,14 @@ function EntrenamientosInner() {
 
   function openNewLibItem() {
     setEditingLibItem(null)
-    setLibForm(emptyExForm)
-    setLibFormDestination('ambas')
+    setLibForm({ ...emptyExForm, age_group: '', source: '' })
+    setLibFormDestination(libScope === 'manual' ? 'club' : 'ambas')
     setShowLibForm(true)
   }
 
   function openEditLibItem(item) {
     setEditingLibItem(item)
-    setLibForm(exToForm(item))
+    setLibForm({ ...exToForm(item), age_group: item.age_group || '', source: item.source || '' })
     setLibFormDestination(libDestinationFromItem(item))
     setShowLibForm(true)
   }
@@ -773,8 +784,12 @@ function EntrenamientosInner() {
   async function handleSaveLibItem(e) {
     e.preventDefault()
     setSavingLib(true)
+    const isManual = editingLibItem ? editingLibItem.collection === 'manual' : libScope === 'manual'
     const payload = pickExFields(libForm)
-    const fields = libDestinationToFields(libFormDestination, selectedTeam?.id || null)
+    // Los ejercicios del Manual no son de ningún equipo: se ven en toda la app, solo en su colección
+    const fields = isManual
+      ? { team_id: null, shared_club: true, ...(editingLibItem ? {} : { collection: 'manual' }), age_group: libForm.age_group || null, source: libForm.source || null }
+      : libDestinationToFields(libFormDestination, selectedTeam?.id || null)
     const { error } = editingLibItem
       ? await supabase.from('exercise_library').update({ ...payload, ...fields }).eq('id', editingLibItem.id)
       : await supabase.from('exercise_library').insert({ ...payload, ...fields, created_by: user.id })
@@ -916,10 +931,19 @@ function EntrenamientosInner() {
 
   const today = new Date().toISOString().split('T')[0]
   const filtered = sessions.filter(s => tab === 'proximos' ? s.date >= today && !s.completed : s.date < today || s.completed)
-  const scopedLib = libScope === 'equipo' && selectedTeam
-    ? libItems.filter(i => i.team_id === selectedTeam.id)
-    : libItems.filter(i => i.shared_club !== false)
-  const filteredLib = libFilter ? scopedLib.filter(i => i.category === libFilter) : scopedLib
+  // La colección "manual" va aparte: no aparece en "Mi equipo" ni en "Club"
+  const regularLib = libItems.filter(i => !i.collection)
+  const scopedLib = libScope === 'manual'
+    ? libItems.filter(i => i.collection === 'manual')
+    : libScope === 'equipo' && selectedTeam
+    ? regularLib.filter(i => i.team_id === selectedTeam.id)
+    : regularLib.filter(i => i.shared_club !== false)
+  const libQuery = libSearch.trim().toLowerCase()
+  const filteredLib = scopedLib.filter(i =>
+    (!libFilter || i.category === libFilter) &&
+    (!libAge || i.age_group === libAge) &&
+    (!libQuery || [i.title, i.description, i.objective, i.key_points, i.source].some(v => (v || '').toLowerCase().includes(libQuery))))
+  const canEditManual = isDirector
 
   const tabStyle = (t) => ({
     padding: '9px 18px', borderRadius: 20, cursor: 'pointer',
@@ -1334,7 +1358,7 @@ function EntrenamientosInner() {
                 <h2 style={{ fontSize: 18, fontWeight: 800, color: '#0f172a', margin: '0 0 14px' }}>📚 Elegir de la biblioteca</h2>
 
                 <div style={{ display: 'flex', gap: 4, marginBottom: 10, backgroundColor: '#f1f5f9', borderRadius: 20, padding: 3, width: 'fit-content' }}>
-                  {[{ key: 'equipo', label: '🏀 Mi equipo' }, { key: 'club', label: '🌐 Club' }].map(s => (
+                  {[{ key: 'equipo', label: '🏀 Mi equipo' }, { key: 'club', label: '🌐 Club' }, { key: 'manual', label: '📖 Manual' }].map(s => (
                     <button key={s.key} type='button' onClick={() => setLibScope(s.key)} style={{
                       padding: '6px 13px', borderRadius: 16, cursor: 'pointer',
                       fontSize: 12, fontWeight: 700, transition: 'all 0.15s', border: 'none',
@@ -1343,6 +1367,7 @@ function EntrenamientosInner() {
                     }}>{s.label}</button>
                   ))}
                 </div>
+                <input type='search' value={libSearch} onChange={e => setLibSearch(e.target.value)} placeholder='🔎 Buscar…' style={{ ...inputStyle, marginBottom: 10, padding: '8px 12px', fontSize: 13 }} onFocus={inputFocus} onBlur={inputBlur} />
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 14 }}>
                   <button type='button' onClick={() => setLibFilter('')} style={{
                     padding: '4px 11px', borderRadius: 16, border: 'none', cursor: 'pointer', fontSize: 11.5, fontWeight: 700,
@@ -1500,21 +1525,21 @@ function EntrenamientosInner() {
           }}>
             <div>
               <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 11, fontWeight: 700, letterSpacing: 1.2, textTransform: 'uppercase', margin: '0 0 6px' }}>
-                {tab === 'compartidos' ? 'Compartidos en el club' : tab === 'biblioteca' ? (libScope === 'equipo' ? (selectedTeam?.name || 'Tu equipo') : 'Común a todo el club') : tab === 'historial' ? 'Valoraciones guardadas' : (selectedTeam?.name || 'Planificar sesiones')}
+                {tab === 'compartidos' ? 'Compartidos en el club' : tab === 'biblioteca' ? (libScope === 'manual' ? 'Manual del entrenador' : libScope === 'equipo' ? (selectedTeam?.name || 'Tu equipo') : 'Común a todo el club') : tab === 'historial' ? 'Valoraciones guardadas' : (selectedTeam?.name || 'Planificar sesiones')}
               </p>
               <h1 style={{ color: '#fff', fontSize: 26, fontWeight: 900, margin: '0 0 4px', letterSpacing: -0.5 }}>{tab === 'biblioteca' ? 'Biblioteca de ejercicios' : tab === 'historial' ? 'Historial de valoraciones' : 'Entrenamientos'}</h1>
               <p style={{ color: 'rgba(255,255,255,0.65)', fontSize: 13, margin: 0, fontWeight: 500 }}>
                 {tab === 'compartidos'
                   ? `Sesiones compartidas por todos los entrenadores`
                   : tab === 'biblioteca'
-                  ? `${scopedLib.length} ${scopedLib.length === 1 ? 'ejercicio guardado' : 'ejercicios guardados'}`
+                  ? (libScope === 'manual' ? `${scopedLib.length} ${scopedLib.length === 1 ? 'ejercicio' : 'ejercicios'} · colección del club, no pertenece a ningún entrenador` : `${scopedLib.length} ${scopedLib.length === 1 ? 'ejercicio guardado' : 'ejercicios guardados'}`)
                   : tab === 'historial'
                   ? `Cómo avanza el equipo entrenamiento a entrenamiento`
                   : `${sessions.length} ${sessions.length === 1 ? 'sesión' : 'sesiones'}`}
               </p>
             </div>
             {tab === 'biblioteca'
-              ? <button onClick={openNewLibItem} className="btn-primary" style={{ flexShrink: 0 }}>+ Nuevo</button>
+              ? ((libScope !== 'manual' || canEditManual) ? <button onClick={openNewLibItem} className="btn-primary" style={{ flexShrink: 0 }}>+ Nuevo</button> : <div style={{ fontSize: 48, opacity: 0.35 }}>📖</div>)
               : tab !== 'compartidos' && tab !== 'historial'
               ? <button onClick={openNewSession} className="btn-primary" style={{ flexShrink: 0 }}>+ Nuevo</button>
               : <div style={{ fontSize: 48, opacity: 0.35 }}>{tab === 'historial' ? '⭐' : '📝'}</div>}
@@ -1538,7 +1563,7 @@ function EntrenamientosInner() {
           {tab === 'biblioteca' && (
             <div>
               <div style={{ display: 'flex', gap: 4, marginBottom: 12, backgroundColor: '#f1f5f9', borderRadius: 20, padding: 3, width: 'fit-content' }}>
-                {[{ key: 'equipo', label: `🏀 Mi equipo${selectedTeam ? ` (${selectedTeam.name})` : ''}` }, { key: 'club', label: '🌐 Club' }].map(s => (
+                {[{ key: 'equipo', label: `🏀 Mi equipo${selectedTeam ? ` (${selectedTeam.name})` : ''}` }, { key: 'club', label: '🌐 Club' }, { key: 'manual', label: '📖 Manual' }].map(s => (
                   <button key={s.key} onClick={() => setLibScope(s.key)} style={{
                     padding: '7px 14px', borderRadius: 16, cursor: 'pointer',
                     fontSize: 12, fontWeight: 700, transition: 'all 0.15s', border: 'none',
@@ -1548,6 +1573,18 @@ function EntrenamientosInner() {
                 ))}
               </div>
 
+              <input type='search' value={libSearch} onChange={e => setLibSearch(e.target.value)} placeholder='🔎 Buscar por nombre, objetivo o contenido…'
+                style={{ ...inputStyle, marginBottom: 12, maxWidth: 420 }} onFocus={inputFocus} onBlur={inputBlur} />
+              {libScope === 'manual' && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                  {[['', 'Todas las edades'], ...Object.entries(AGE_GROUPS).filter(([k]) => k !== 'todas').map(([k, a]) => [k, a.label])].map(([k, label]) => (
+                    <button key={k || 'all'} onClick={() => setLibAge(k)} style={{
+                      padding: '5px 12px', borderRadius: 16, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                      background: libAge === k ? '#1C3C5C' : '#e8eef5', color: libAge === k ? '#fff' : '#1C3C5C',
+                    }}>{label}</button>
+                  ))}
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
                 <button onClick={() => setLibFilter('')} style={{
                   padding: '5px 12px', borderRadius: 16, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700,
@@ -1570,10 +1607,10 @@ function EntrenamientosInner() {
                 <div style={{ textAlign: 'center', padding: '56px 24px', color: '#94a3b8', backgroundColor: '#fff', borderRadius: 16, border: '1px solid #e8edf3' }}>
                   <div style={{ fontSize: 48, marginBottom: 14 }}>📚</div>
                   <div style={{ fontSize: 15, fontWeight: 700, color: '#374151', marginBottom: 6 }}>
-                    {libScope === 'equipo' ? 'Tu equipo no tiene ejercicios guardados todavía' : 'Sin ejercicios en la biblioteca'}
+                    {libScope === 'manual' ? 'El Manual aún no tiene ejercicios' : libScope === 'equipo' ? 'Tu equipo no tiene ejercicios guardados todavía' : 'Sin ejercicios en la biblioteca'}
                   </div>
                   <div style={{ fontSize: 13 }}>
-                    {libScope === 'equipo' ? 'Prueba a buscar en "🌐 Club", o crea el primero de tu equipo' : 'Crea el primero, o guarda uno desde una sesión con el botón 💾'}
+                    {libScope === 'manual' ? 'Aquí el director añade los ejercicios y guías del Manual para todo el club' : libScope === 'equipo' ? 'Prueba a buscar en "🌐 Club", o crea el primero de tu equipo' : 'Crea el primero, o guarda uno desde una sesión con el botón 💾'}
                   </div>
                 </div>
               ) : (
@@ -1588,7 +1625,8 @@ function EntrenamientosInner() {
                         </div>
                         <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <CategoryBadge category={item.category} />
-                          {mine ? (
+                          {item.age_group && AGE_GROUPS[item.age_group] && <span style={{ fontSize: 11, fontWeight: 700, color: '#1C3C5C', background: '#e8eef5', padding: '2px 7px', borderRadius: 6 }}>{AGE_GROUPS[item.age_group].label}</span>}
+                          {item.collection === 'manual' ? null : mine ? (
                             <select value={item.team_id || ''} onChange={e => handleAssignLibTeam(item.id, e.target.value)} style={{
                               fontSize: 11, fontWeight: 600, color: '#64748b', border: '1px solid #e2e8f0', borderRadius: 6,
                               padding: '1px 4px', backgroundColor: '#fff', cursor: 'pointer', maxWidth: 130,
@@ -1600,7 +1638,21 @@ function EntrenamientosInner() {
                             <span style={{ fontSize: 11, fontWeight: 600, color: '#64748b' }}>🏀 {teams.find(t => t.id === item.team_id)?.name || '—'}</span>
                           ) : null}
                         </div>
+                        {item.objective && <p style={{ fontSize: 12.5, color: '#374151', margin: '6px 0 0', lineHeight: 1.5 }}>🎯 {item.objective}</p>}
                         {item.description && <p style={{ fontSize: 12.5, color: '#6b7280', margin: '6px 0 0', lineHeight: 1.5 }}>{item.description}</p>}
+                        {(item.organization || item.materials || item.key_points || item.variants || item.intensity) && (
+                          <details style={{ marginTop: 6 }}>
+                            <summary style={{ fontSize: 12, fontWeight: 700, color: '#2563eb', cursor: 'pointer' }}>Ver ficha completa</summary>
+                            <div style={{ fontSize: 12.5, color: '#4b5563', lineHeight: 1.55, marginTop: 6, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                              {item.intensity && INTENSITIES[item.intensity] && <div><b>Intensidad:</b> {INTENSITIES[item.intensity].label}</div>}
+                              {item.organization && <div><b>Organización:</b> {item.organization}</div>}
+                              {item.materials && <div><b>Material:</b> {item.materials}</div>}
+                              {item.key_points && <div><b>💡 Puntos clave:</b> {item.key_points}</div>}
+                              {item.variants && <div><b>🔁 Variantes:</b> {item.variants}</div>}
+                            </div>
+                          </details>
+                        )}
+                        {item.source && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>📖 {item.source}</div>}
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
                           <button onClick={() => pushParams({ lib: item.id })} style={{
                             fontSize: 12, fontWeight: 600, color: item.play_data ? '#2563eb' : '#9ca3af',
@@ -1627,10 +1679,29 @@ function EntrenamientosInner() {
                     <h2 style={{ fontSize: 19, fontWeight: 800, color: '#0f172a', margin: '0 0 20px', letterSpacing: -0.3 }}>{editingLibItem ? 'Editar ejercicio' : 'Nuevo ejercicio de biblioteca'}</h2>
                     <form onSubmit={handleSaveLibItem} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                       <ExerciseFormFields form={libForm} setForm={setLibForm} />
-                      <div>
-                        <label style={labelStyle}>¿Dónde se guarda?</label>
-                        <LibDestinationPicker value={libFormDestination} onChange={setLibFormDestination} />
-                      </div>
+                      {(editingLibItem ? editingLibItem.collection === 'manual' : libScope === 'manual') ? (
+                        <>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                            <div>
+                              <label style={labelStyle}>Edad</label>
+                              <select value={libForm.age_group || ''} onChange={e => setLibForm(f => ({ ...f, age_group: e.target.value }))} style={inputStyle}>
+                                <option value=''>Sin indicar</option>
+                                {Object.entries(AGE_GROUPS).map(([k, a]) => <option key={k} value={k}>{a.label}</option>)}
+                              </select>
+                            </div>
+                            <div>
+                              <label style={labelStyle}>Fuente</label>
+                              <input type='text' value={libForm.source || ''} onChange={e => setLibForm(f => ({ ...f, source: e.target.value }))} placeholder='Ej: Manual, Tomo 6, pág. 40' style={inputStyle} onFocus={inputFocus} onBlur={inputBlur} />
+                            </div>
+                          </div>
+                          <p style={{ fontSize: 12, color: '#64748b', margin: 0 }}>📖 Se guarda en la biblioteca del Manual: es del club, no de ningún equipo.</p>
+                        </>
+                      ) : (
+                        <div>
+                          <label style={labelStyle}>¿Dónde se guarda?</label>
+                          <LibDestinationPicker value={libFormDestination} onChange={setLibFormDestination} />
+                        </div>
+                      )}
                       <div style={{ display: 'flex', gap: 10 }}>
                         <button type='button' onClick={() => { setShowLibForm(false); setEditingLibItem(null) }} style={{ flex: 1, padding: '12px', borderRadius: 10, border: '1.5px solid #e2e8f0', backgroundColor: '#fff', color: '#334155', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>Cancelar</button>
                         <button type='submit' disabled={savingLib} className="btn-primary" style={{ flex: 1, padding: '12px' }}>

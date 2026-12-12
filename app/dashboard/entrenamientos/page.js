@@ -8,6 +8,7 @@ import dynamic from 'next/dynamic'
 import TeamGroupPicker from '@/components/TeamGroupPicker'
 
 const CourtEditor = dynamic(() => import('@/components/CourtEditor'), { ssr: false })
+const PlayThumbnail = dynamic(() => import('@/components/CourtEditor').then(m => m.PlayThumbnail), { ssr: false })
 
 const CATEGORIES = {
   calentamiento: { label: 'Calentamiento', emoji: '🔥', color: '#f97316' },
@@ -1652,6 +1653,9 @@ function EntrenamientosInner() {
                               {item.variants && <div><b>🔁 Variantes:</b> {item.variants}</div>}
                             </div>
                           </details>
+                        )}
+                        {item.play_data?.steps?.[0]?.elements?.length > 0 && (
+                          <PlayThumbnail playData={item.play_data} onClick={() => pushParams({ lib: item.id })} />
                         )}
                         {item.source && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>📖 {item.source}</div>}
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>

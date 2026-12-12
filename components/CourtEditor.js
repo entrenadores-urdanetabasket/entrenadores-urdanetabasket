@@ -1343,6 +1343,52 @@ function accumulateSteps(elems, throughStep, courtH = FULL_H, courtType = 'half'
 }
 
 /* ══════════════════════════════════════════════════
+   MINIATURA ESTÁTICA (tarjetas de la biblioteca)
+   Jugadores en su posición inicial, todas las flechas de la primera fase
+   y el número de orden cuando hay más de un tiempo.
+══════════════════════════════════════════════════ */
+function renderStaticPlay(ctx, W, H, courtType, elems) {
+  drawCourt(ctx, W, H, courtType)
+  const arrows = elems.filter(e => ARROW_TYPES.includes(e.type))
+  const multiStep = arrows.some(e => (e.step ?? 0) > 0)
+  for (const el of arrows) drawEl(ctx, el, false)
+  for (const el of elems) {
+    if (!ARROW_TYPES.includes(el.type)) drawEl(ctx, el, false)
+  }
+  if (!multiStep) return
+  for (const el of arrows) {
+    const step = el.step ?? 0
+    const bx = el.cx ?? (el.x1 + el.x2) / 2
+    const by = el.cy ?? (el.y1 + el.y2) / 2
+    ctx.fillStyle = STEP_COLORS[step % STEP_COLORS.length]
+    ctx.beginPath(); ctx.arc(bx, by, 11, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.fillText(step + 1, bx, by + 0.5)
+  }
+}
+
+export function PlayThumbnail({ playData, onClick }) {
+  const ref = useRef(null)
+  const courtType = playData?.courtType || 'half'
+  const CH = getCanvasH(courtType)
+
+  useEffect(() => {
+    const c = ref.current; if (!c) return
+    const elems = playData?.steps?.[0]?.elements || []
+    renderStaticPlay(c.getContext('2d'), CW, CH, courtType, elems)
+  }, [playData, courtType, CH])
+
+  return (
+    <canvas
+      ref={ref} width={CW} height={CH} onClick={onClick}
+      role="img" aria-label={`Dibujo en pizarra: ${playData?.title || 'ejercicio'}`}
+      style={{ display: 'block', width: '100%', maxWidth: courtType === 'full' ? 220 : 340, height: 'auto', margin: '10px auto 0', borderRadius: 10, cursor: onClick ? 'pointer' : 'default' }}
+    />
+  )
+}
+
+/* ══════════════════════════════════════════════════
    MAIN COMPONENT
 ══════════════════════════════════════════════════ */
 
